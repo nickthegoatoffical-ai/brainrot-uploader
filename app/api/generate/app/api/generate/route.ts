@@ -3,35 +3,16 @@ import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
-const ideas = [
-  {
-    title: 'Bombardiro Crocodilo',
-    prompt: 'A bizarre flying crocodile fused with a military bomber aircraft, flying over an Italian village, absurd surreal Italian brainrot humor, cinematic 3D animation, dramatic camera movement'
-  },
-  {
-    title: 'Tralalero Tralala',
-    prompt: 'A bizarre blue shark wearing bright blue sneakers running through an Italian city street, surreal funny Italian brainrot animation, cinematic 3D cartoon style'
-  },
-  {
-    title: 'Ballerina Cappuccina',
-    prompt: 'A living cappuccino cup wearing a pink ballerina dress performing an absurd ballet dance in a grand Italian theater, surreal 3D animated comedy'
-  },
-  {
-    title: 'Tung Tung Tung Sahur',
-    prompt: 'A strange wooden creature carrying a baseball bat running through a surreal nighttime village, funny chaotic Italian brainrot style, cinematic 3D animation'
-  }
-];
-
 export async function POST() {
+  const apiKey = process.env.AGNES_API_KEY?.trim();
+
+  if (!apiKey) {
+    return NextResponse.json({
+      error: 'AGNES_API_KEY is missing from Vercel'
+    }, { status: 500 });
+  }
+
   try {
-    const apiKey = process.env.AGNES_API_KEY;
-
-    if (!apiKey) {
-      throw new Error('Missing AGNES_API_KEY environment variable');
-    }
-
-    const idea = ideas[Math.floor(Math.random() * ideas.length)];
-
     const response = await fetch(
       'https://apihub.agnes-ai.com/v1/videos',
       {
@@ -42,7 +23,7 @@ export async function POST() {
         },
         body: JSON.stringify({
           model: 'agnes-video-2.5-flash',
-          prompt: idea.prompt,
+          prompt: 'A funny surreal Italian brainrot character, a crocodile flying through an Italian city, colorful cinematic 3D animation',
           mode: 'text',
           seconds: '5',
           size: '720P',
@@ -53,43 +34,47 @@ export async function POST() {
       }
     );
 
-    const data = await response.json();
+    const raw = await response.text();
 
-    if (!response.ok) {
-      throw new Error(
-        data.error?.message ||
-        data.message ||
-        'Agnes video generation failed'
-      );
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = { raw };
     }
 
-    const videoId = data.video_id || data.id || data.task_id;
+    if (!response.ok) {
+      console.error('Agnes API error:', response.status, data);
+
+      return NextResponse.json({
+        error: 'Agnes API rejected the request',
+        status: response.status,
+        details: data
+      }, { status: 502 });
+    }
+
+    const videoId =
+      data.video_id || data.id || data.task_id;
 
     if (!videoId) {
-      throw new Error('Agnes did not return a video ID');
+      return NextResponse.json({
+        error: 'No video ID returned',
+        details: data
+      }, { status: 502 });
     }
 
     return NextResponse.json({
       success: true,
-      title: idea.title,
-      caption: `Nobody is ready for ${idea.title} 😭`,
-      hashtags: [
-        '#italianbrainrot',
-        '#brainrot',
-        '#fyp',
-        '#ai'
-      ],
-      script: idea.prompt,
       videoId,
-      status: 'processing'
+      status: 'processing',
+      details: data
     });
 
   } catch (error: any) {
-    console.error('Generation error:', error);
+    console.error(error);
 
-    return NextResponse.json(
-      { error: error.message || 'Generation failed' },
-      { status: 500 }
-    );
+    return NextResponse.json({
+      error: error.message || 'Server error'
+    }, { status: 500 });
   }
 }
